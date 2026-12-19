@@ -11,6 +11,8 @@ public struct Mark: Equatable, Identifiable, Sendable {
     public var start: CGPoint
     public var end: CGPoint
     public var text: String
+    /// Text size relative to the default.
+    public var textScale: CGFloat = 1
 
     public init(_ kind: Kind, from start: CGPoint, to end: CGPoint, text: String = "") {
         id = UUID()
@@ -24,6 +26,14 @@ public struct Mark: Equatable, Identifiable, Sendable {
     public mutating func move(by offset: CGSize) {
         start.x += offset.width; start.y += offset.height
         end.x += offset.width; end.y += offset.height
+    }
+
+    /// Scales text so its bottom right corner follows the point. The top left stays in place.
+    public mutating func resizeText(from frame: CGRect, toward point: CGPoint) {
+        let diagonal = frame.width * frame.width + frame.height * frame.height
+        guard diagonal > 0 else { return }
+        let ratio = ((point.x - frame.minX) * frame.width + (point.y - frame.minY) * frame.height) / diagonal
+        textScale = min(5, max(0.4, textScale * ratio))
     }
 }
 

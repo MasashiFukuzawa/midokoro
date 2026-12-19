@@ -24,6 +24,7 @@ Requires macOS 15 or later and the Command Line Tools with Swift 6.2 or later (`
 | Open an image | `⌘V`, drop it, or `⌘O` |
 | Draw | `1` frame, `2` arrow, `3` text, `4` mosaic, `5` fill |
 | Edit | Click a mark and drag it. Double-click text to edit |
+| Resize | Drag a handle. Frame and arrow lines get thicker as they grow |
 | Delete or undo | `delete`, `⌘Z` |
 | Copy the image | `⌘⇧C` |
 | Hand over as a file | Drag the `Drag me` tab |

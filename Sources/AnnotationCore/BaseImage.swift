@@ -24,14 +24,22 @@ public final class BaseImage {
 
     public static let red = NSColor(srgbRed: 1, green: 0.2, blue: 0.3, alpha: 1)
 
-    /// Scales with the image. Arrows and text follow the line width.
-    public var lineWidth: CGFloat { max(4, CGFloat(min(width, height)) / 50) }
-    private var arrowWidth: CGFloat { lineWidth * 2.2 }
-    public var font: NSFont { .boldSystemFont(ofSize: max(16, lineWidth * 3.25)) }
+    /// The standard line width. Scales with the image, and all marks follow it.
+    private var baseWidth: CGFloat { max(4, CGFloat(min(width, height)) / 50) }
+
+    /// Larger frames and longer arrows get thicker lines, within limits.
+    public func lineWidth(of mark: Mark) -> CGFloat {
+        let box = mark.box
+        let size = mark.kind == .arrow ? hypot(box.width, box.height) : sqrt(box.width * box.height)
+        let width = baseWidth * min(1.2, max(0.4, size / (baseWidth * 25)))
+        // Thin frames keep their inside visible.
+        return mark.kind == .arrow ? width : min(width, max(1, min(box.width, box.height) / 4))
+    }
+    public func font(of mark: Mark) -> NSFont { .boldSystemFont(ofSize: max(16, baseWidth * 3.25) * mark.textScale) }
 
     public func frame(of mark: Mark) -> CGRect {
         guard mark.kind == .text else { return mark.box }
-        return CGRect(origin: mark.start, size: (mark.text as NSString).size(withAttributes: [.font: font]))
+        return CGRect(origin: mark.start, size: (mark.text as NSString).size(withAttributes: [.font: font(of: mark)]))
     }
 
     // MARK: Drawing
@@ -47,13 +55,13 @@ public final class BaseImage {
             case .fill: cover(pixelArea(mark), with: [pixelArea(mark)], in: context)
             case .mosaic: drawMosaic(pixelArea(mark), hidden: hidden, in: context)
             case .frame:
-                setShadow(zoom: zoom, in: context)
+                setShadow(for: mark, zoom: zoom, in: context)
                 context.setStrokeColor(Self.red.cgColor)
-                context.setLineWidth(lineWidth)
+                context.setLineWidth(lineWidth(of: mark))
                 context.setLineJoin(.round)
                 context.stroke(mark.box)
             case .arrow:
-                setShadow(zoom: zoom, in: context)
+                setShadow(for: mark, zoom: zoom, in: context)
                 context.setFillColor(Self.red.cgColor)
                 context.addPath(arrow(mark))
                 context.fillPath()
@@ -87,21 +95,21 @@ public final class BaseImage {
         NSGraphicsContext.saveGraphicsState()
         NSGraphicsContext.current = NSGraphicsContext(cgContext: context, flipped: true)
         context.setLineJoin(.round)   // Avoids spikes on the outline
-        let text = mark.text as NSString, font = font
+        let text = mark.text as NSString, font = font(of: mark)
         text.draw(at: mark.start, withAttributes: [.font: font, .strokeColor: NSColor.white, .strokeWidth: 22])
         text.draw(at: mark.start, withAttributes: [.font: font, .foregroundColor: Self.red])
         NSGraphicsContext.restoreGraphicsState()
     }
 
-    private func setShadow(zoom: CGFloat, in context: CGContext) {
-        let width = lineWidth * zoom
+    private func setShadow(for mark: Mark, zoom: CGFloat, in context: CGContext) {
+        let width = lineWidth(of: mark) * zoom
         context.setShadow(offset: CGSize(width: 0, height: -0.15 * width), blur: 0.5 * width, color: CGColor(gray: 0, alpha: 0.45))
     }
 
     /// An arrow that widens toward its head.
     private func arrow(_ mark: Mark) -> CGPath {
         let dx = mark.end.x - mark.start.x, dy = mark.end.y - mark.start.y
-        let length = max(1, hypot(dx, dy)), width = min(arrowWidth, length / 4)
+        let length = max(1, hypot(dx, dy)), width = min(lineWidth(of: mark) * 2.2, length / 4)
         let barb = length - width * 3.2, neck = length - width * 2.5
         let path = CGMutablePath()
         path.addLines(between: [

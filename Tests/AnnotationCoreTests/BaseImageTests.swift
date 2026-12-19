@@ -99,6 +99,29 @@ func mark(_ kind: Mark.Kind, _ area: CGRect) -> Mark {
     }
 }
 
+@Suite struct LineWidthTests {
+    /// How many pixels a vertical line at `x` crosses that the mark painted red
+    func redPixels(_ mark: Mark, atX x: Int) -> Int {
+        let white = Pixels(BaseImage(image: Pixels(noise: 1000, 800, alpha: 0).image, name: "").render([mark]))
+        return (0..<white.height).count { let pixel = white[x, $0]; return pixel[0] > 200 && pixel[3] > 200 }
+    }
+
+    @Test func largerFramesHaveThickerLines() {
+        let widths = [60, 200, 500].map { redPixels(mark(.frame, CGRect(x: 100, y: 100, width: $0, height: $0)), atX: 100 + $0 / 2) }
+        #expect(widths[0] > 0 && widths[0] < widths[1] && widths[1] < widths[2])
+    }
+    @Test(arguments: [8, 12, 24]) func thinFramesKeepTheirInsideVisible(_ height: Int) {
+        let image = BaseImage(image: Pixels(noise: 1000, 800, alpha: 0).image, name: "")
+        let result = Pixels(image.render([mark(.frame, CGRect(x: 100, y: 100, width: 600, height: height))]))
+        let covered = (100..<100 + height).count { result[400, $0][0] > 200 && result[400, $0][3] > 200 }
+        #expect(covered > 0 && covered <= height / 2)
+    }
+    @Test func longerArrowsAreThicker() {   // Measured on the shaft
+        let widths = [80, 250, 600].map { redPixels(Mark(.arrow, from: CGPoint(x: 100, y: 400), to: CGPoint(x: 100 + $0, y: 400)), atX: 100 + $0 / 4) }
+        #expect(widths[0] > 0 && widths[0] < widths[1] && widths[1] < widths[2])
+    }
+}
+
 @Suite final class ImageFileTests {
     let folder = FileManager.default.temporaryDirectory.appending(path: "picture-tests-\(UUID().uuidString)")
     init() throws { try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true) }

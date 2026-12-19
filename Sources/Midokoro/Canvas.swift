@@ -23,8 +23,10 @@ final class Canvas: NSView {
     /// An image was pasted or dropped.
     var onReceive: (Result<BaseImage, any Error>) -> Void = { _ in }
 
-    private enum Grip { case drawing, moving, start, end, corner(opposite: CGPoint) }
+    private enum Grip { case drawing, moving, start, end, corner(opposite: CGPoint), textSize }
     private var grip: Grip?
+    /// Keeps the handle of a text outside it, in screen points, so small text can still be clicked.
+    private let textGripOffset: CGFloat = 6
     private var lastPoint = CGPoint.zero
     private let promiseQueue = OperationQueue()
 
@@ -101,7 +103,7 @@ final class Canvas: NSView {
             outline.setLineDash([4, 3], count: 2, phase: 0)
             outline.stroke()
         }
-        for (point, _) in grips(of: mark) {
+        for (point, _) in grips(of: mark, in: picture) {
             let center = toView(point), dot = NSBezierPath(ovalIn: NSRect(x: center.x - 5, y: center.y - 5, width: 10, height: 10))
             dot.fill()
             dot.lineWidth = 2
@@ -111,9 +113,11 @@ final class Canvas: NSView {
 
     // MARK: Hit testing
 
-    private func grips(of mark: Mark) -> [(CGPoint, Grip)] {
+    private func grips(of mark: Mark, in picture: BaseImage) -> [(CGPoint, Grip)] {
         switch mark.kind {
-        case .text: return []
+        case .text:
+            let frame = picture.frame(of: mark), offset = textGripOffset / zoom
+            return [(CGPoint(x: frame.maxX + offset, y: frame.maxY + offset), .textSize)]
         case .arrow: return [(mark.start, .start), (mark.end, .end)]
         case .frame, .mosaic, .fill:
             let box = mark.box
@@ -127,12 +131,12 @@ final class Canvas: NSView {
         switch mark.kind {
         case .text, .mosaic, .fill: return frame.insetBy(dx: -reach / 2, dy: -reach / 2).contains(point)
         case .frame:   // Only the border counts, so you can draw inside it
-            let edge = reach + picture.lineWidth / 2
+            let edge = reach + picture.lineWidth(of: mark) / 2
             return frame.insetBy(dx: -edge, dy: -edge).contains(point) && !frame.insetBy(dx: edge, dy: edge).contains(point)
         case .arrow:
             let dx = mark.end.x - mark.start.x, dy = mark.end.y - mark.start.y
             let along = max(0, min(1, ((point.x - mark.start.x) * dx + (point.y - mark.start.y) * dy) / max(1, dx * dx + dy * dy)))
-            return hypot(point.x - mark.start.x - along * dx, point.y - mark.start.y - along * dy) < reach + picture.lineWidth
+            return hypot(point.x - mark.start.x - along * dx, point.y - mark.start.y - along * dy) < reach + picture.lineWidth(of: mark)
         }
     }
 
@@ -148,7 +152,7 @@ final class Canvas: NSView {
         grip = nil
 
         // Pressing an existing mark grabs it.
-        if let selected, let near = grips(of: selected).first(where: { hypot($0.0.x - point.x, $0.0.y - point.y) < 10 / zoom }) { grip = near.1; return }
+        if let selected, let near = grips(of: selected, in: picture).first(where: { hypot($0.0.x - point.x, $0.0.y - point.y) < 10 / zoom }) { grip = near.1; return }
         if let hit = marks.last(where: { isHit($0, at: point, in: picture) }) {
             selection = hit.id
             if hit.kind == .text, event.clickCount == 2 { beginText(hit) } else { grip = .moving }
@@ -159,7 +163,11 @@ final class Canvas: NSView {
         guard picture.bounds.insetBy(dx: -20 / zoom, dy: -20 / zoom).contains(point) else { return }
         if tool == .text {
             // Clicking outside while typing only commits the text.
-            if !wasEditingText { beginText(Mark(.text, from: CGPoint(x: point.x, y: point.y - picture.font.pointSize * 0.6), to: point)) }
+            if !wasEditingText {
+                var mark = Mark(.text, from: point, to: point)
+                mark.start.y -= picture.font(of: mark).pointSize * 0.6
+                beginText(mark)
+            }
             return
         }
         let mark = Mark(tool, from: point, to: point)
@@ -169,7 +177,7 @@ final class Canvas: NSView {
     }
 
     override func mouseDragged(with event: NSEvent) {
-        guard let grip, let index = marks.firstIndex(where: { $0.id == selection }) else { return }
+        guard let picture, let grip, let index = marks.firstIndex(where: { $0.id == selection }) else { return }
         let point = toPicture(convert(event.locationInWindow, from: nil))
         let offset = CGSize(width: point.x - lastPoint.x, height: point.y - lastPoint.y)
         history.preview { marks in
@@ -178,6 +186,9 @@ final class Canvas: NSView {
             case .start: marks[index].start = point
             case .corner(let opposite): (marks[index].start, marks[index].end) = (opposite, point)
             case .moving: marks[index].move(by: offset)
+            case .textSize:
+                let corner = CGPoint(x: point.x - textGripOffset / zoom, y: point.y - textGripOffset / zoom)
+                marks[index].resizeText(from: picture.frame(of: marks[index]), toward: corner)
             }
         }
         lastPoint = point
@@ -347,7 +358,7 @@ extension Canvas: NSTextViewDelegate {
 
     private func layoutTextEditor() {
         guard let textEditor, let editingMark, let picture, let container = textEditor.textContainer else { return }
-        let font = picture.font, shown = font.pointSize * zoom
+        let font = picture.font(of: editingMark), shown = font.pointSize * zoom
         textEditor.font = NSFont(descriptor: font.fontDescriptor, size: shown)
         textEditor.setFrameOrigin(toView(editingMark.start))
         textEditor.layoutManager?.ensureLayout(for: container)

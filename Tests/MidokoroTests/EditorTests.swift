@@ -84,6 +84,33 @@ import Testing
         #expect(canvas.marks.map(\.text) == ["fixed"])
         canvas.undo(nil); #expect(canvas.marks.map(\.text) == ["typo"])
     }
+    @Test func resizesTextByItsCorner() throws {
+        press("3"); write("Look here", at: 200, 200); canvas.commitText()
+        let picture = try #require(canvas.picture), before = picture.frame(of: canvas.marks[0])
+        drag((before.maxX, before.maxY), (before.minX + before.width * 2, before.minY + before.height * 2))
+        let larger = picture.frame(of: canvas.marks[0])
+        #expect(kinds == [.text] && larger.origin == before.origin)
+        #expect(abs(larger.width / before.width - 2) < 0.1 && abs(larger.height / before.height - 2) < 0.1)
+
+        // Editing the words keeps the size.
+        click(larger.midX, larger.midY, clicks: 2); canvas.textEditor?.string = "Look"; canvas.commitText()
+        #expect(abs(picture.frame(of: canvas.marks[0]).height - larger.height) < 1)
+        canvas.undo(nil); canvas.undo(nil); #expect(picture.frame(of: canvas.marks[0]) == before)
+    }
+    @Test func smallTextCanStillBeMovedAndEdited() throws {
+        press("3"); write("A", at: 200, 200); canvas.commitText()
+        let picture = try #require(canvas.picture), before = picture.frame(of: canvas.marks[0])
+        drag((before.maxX, before.maxY), (before.minX, before.minY))
+        let small = picture.frame(of: canvas.marks[0])
+        #expect(small.height < before.height / 2)
+
+        drag((small.midX, small.midY), (small.midX + 100, small.midY + 50))
+        let moved = picture.frame(of: canvas.marks[0])
+        #expect(moved.size == small.size && isNear(moved.origin, small.minX + 100, small.minY + 50))
+
+        click(moved.midX, moved.midY); click(moved.midX, moved.midY, clicks: 2)
+        #expect(canvas.textEditor?.string == "A")
+    }
     @Test func undoWhileTypingOnlyAffectsTyping() async throws {
         drag((60, 60), (260, 160)); press("3"); write("Look", at: 400, 300)
         canvas.textEditor?.breakUndoCoalescing()
